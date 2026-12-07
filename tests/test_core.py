@@ -62,3 +62,18 @@ def test_forecast_and_dm():
     e1, e2 = np.random.default_rng(3).normal(size=(2, 200))
     s, p = g.dm_test(e1, e2)
     assert np.isfinite(s) and 0 <= p <= 1
+
+
+def test_kernel_and_mst_matrices():
+    for W in (g.kernel_matrix(lat, lon), g.kernel_matrix(lat, lon, kernel="bisquare", bandwidth=1.0), g.mst_matrix(lat, lon)):
+        assert np.allclose(W.sum(1), 1) and (W >= 0).all() and np.allclose(np.diag(W), 0)
+    A = (g.mst_matrix(lat, lon) > 0).astype(int)
+    assert (A == A.T).all() and A.sum() == 2 * (N - 1)                   # a spanning tree has N - 1 edges
+
+
+def test_candidates_are_tested_and_sorted():
+    Z, _ = panel(W0)
+    rows = g.test_candidates(Z, g.candidate_matrices(lat, lon, Z=Z), np.eye(Z.shape[0]), np.random.default_rng(3), B=49)
+    assert len(rows) == 6 and all(0 < r["p"] <= 1 for r in rows)
+    assert [r["p"] for r in rows] == sorted((r["p"] for r in rows), reverse=True)
+

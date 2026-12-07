@@ -302,6 +302,67 @@ def cross_correlation_matrix(Z):
     return C / C.sum(1, keepdims=True)
 
 
+def kernel_matrix(lat, lon, bandwidth=None, kernel="gaussian", kind="greatcircle", k=4):
+    """Row-normalized kernel weights w_ij proportional to K(d_ij / h), with a zero diagonal.
+
+    kernel    : "gaussian" exp(-u^2/2), "exponential" exp(-u) or "bisquare" (1 - u^2)^2 for u < 1, else 0.
+    bandwidth : h, in the units of the distances; by default the median distance to the k-th nearest neighbour.
+    A row without any positive weight (possible with the bisquare kernel and a small h) falls back to its
+    nearest neighbour."""
+    d = distance_matrix(lat, lon, kind)
+    off = ~np.eye(len(d), dtype=bool)
+    dd = np.where(off, d, np.inf)
+    if bandwidth is None:
+        bandwidth = float(np.median(np.sort(dd, axis=1)[:, k - 1]))
+    u = d / bandwidth
+    if kernel == "gaussian":
+        K = np.exp(-0.5 * u ** 2)
+    elif kernel == "exponential":
+        K = np.exp(-u)
+    elif kernel == "bisquare":
+        K = np.where(u < 1, (1 - u ** 2) ** 2, 0.0)
+    else:
+        raise ValueError("kernel must be 'gaussian', 'exponential' or 'bisquare'")
+    K = np.where(off, K, 0.0)
+    for i in np.where(K.sum(1) <= 0)[0]:
+        K[i, np.argmin(dd[i])] = 1.0
+    return K / K.sum(1, keepdims=True)
+
+
+def mst_matrix(lat, lon, kind="greatcircle"):
+    """Minimum-spanning-tree neighbours: i and j are linked when the edge (i, j) belongs to the minimum spanning
+    tree of the complete graph weighted by distance. Binary, symmetric links, row-normalized."""
+    from scipy.sparse.csgraph import minimum_spanning_tree
+    d = distance_matrix(lat, lon, kind)
+    off = ~np.eye(len(d), dtype=bool)
+    tree = minimum_spanning_tree(np.where(off, np.maximum(d, 1e-12), 0.0)).toarray()
+    A = ((tree + tree.T) > 0).astype(float)
+    return A / A.sum(1, keepdims=True)
+
+
+def candidate_matrices(lat, lon, Z=None, kind="greatcircle", k=4):
+    """The usual candidate matrices in one dictionary: uniform, inverse distance, k nearest neighbours, Gaussian
+    kernel, minimum spanning tree and, when the residual panel Z is given, normalized lag-one cross-correlations."""
+    C = {"uniform": uniform_matrix(len(lat)), "inverse distance": inverse_distance(lat, lon, kind),
+         f"{k}-nearest neighbours": knn_matrix(lat, lon, k, kind), "Gaussian kernel": kernel_matrix(lat, lon, kind=kind, k=k),
+         "minimum spanning tree": mst_matrix(lat, lon, kind)}
+    if Z is not None:
+        C["cross-correlation"] = cross_correlation_matrix(Z)
+    return C
+
+
+def test_candidates(Zhat, candidates, M, rng, B=199, alpha=0.05):
+    """Two-stage bootstrap Wald test of every candidate matrix in `candidates` (name -> W0).
+
+    Returns one dict per candidate (name, W_tot, p, rejected), sorted from the best-supported candidate (largest
+    p-value, then smallest W_tot) to the least supported. The first entry is a natural prior for select_kappa."""
+    rows = []
+    for name, W0 in candidates.items():
+        p, Wi = bootstrap_test(Zhat, W0, M, rng, B=B)
+        rows.append(dict(name=name, W_tot=float(Wi.sum()), p=float(p), rejected=bool(p <= alpha)))
+    return sorted(rows, key=lambda r: (-r["p"], r["W_tot"]))
+
+
 def harmonic_design(T, period, K=2, intercept=True, start=1):
     """Intercept and K harmonics of a cycle of length `period`."""
     t = np.arange(start, start + T)

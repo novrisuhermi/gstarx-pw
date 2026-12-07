@@ -1,0 +1,23 @@
+{
+ "pvalues": {
+  "cross-correlation": 0.005,
+  "uniform": 0.005,
+  "inverse distance": 0.005,
+  "Gaussian kernel": 0.005,
+  "4-nearest neighbours": 0.005,
+  "minimum spanning tree": 0.005
+ },
+ "wtot": {
+  "cross-correlation": 1311.010098752222,
+  "uniform": 1413.4900167129065,
+  "inverse distance": 1450.0228969736183,
+  "Gaussian kernel": 1450.0335740335317,
+  "4-nearest neighbours": 1542.2319894769769,
+  "minimum spanning tree": 1767.2082367743558
+ },
+ "control_p": 0.605,
+ "best": "cross-correlation",
+ "kappa": 0.0,
+ "mae_prior": 0.07079082328174557,
+ "mae_pw": 0.022344365953372955
+}

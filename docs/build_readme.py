@@ -5,13 +5,16 @@ import json, os
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 S = json.load(open(os.path.join(ROOT, "docs", "figures", "summary.json")))
 p, sp, r = S["sim_pvalues"], S["size_power"], S["rmse_ratio_h1"]
+SC = json.load(open(os.path.join(ROOT, "docs", "figures", "summary_candidates.json")))
 pct = lambda x: f"{100 * x:.0f}%"
 VALUES = {"P_UNIF": f"{p['uniform']:.3f}", "P_INVD": f"{p['inverse distance']:.3f}", "P_KNN": f"{p['4-nearest neighbours']:.3f}",
           "P_CCOR": f"{p['cross- correlation']:.3f}", "P_TRUE": f"{p['true W (control)']:.3f}", "KAPPA": f"{S['sim_kappa']:g}",
           "MAE_PRIOR": f"{S['sim_mae_prior']:.4f}", "MAE_PW": f"{S['sim_mae_pw']:.4f}", "HITS": str(S["sim_hits"]), "N_SIM": str(S["sim_N"]),
           "R_VAR": f"{r['var']:.3f}", "R_FIX": f"{r['fixed']:.3f}", "R_PW": f"{r['pw']:.3f}", "WIND_T": str(S["wind_T"]),
           "WIND_P": f"{S['wind_p']:.3f}", "WIND_WEST": str(S["wind_west"]), "S1": pct(sp["prior"][0]), "S2": pct(sp["prior"][1]),
-          "S3": pct(sp["prior"][2]), "POW": pct(sp["sparse"][2]), "MIX": pct(sp["mixture"][2])}
+          "S3": pct(sp["prior"][2]), "POW": pct(sp["sparse"][2]), "MIX": pct(sp["mixture"][2]),
+          "C_CTRL": f"{SC['control_p']:.3f}", "C_BEST": SC["best"], "C_KAPPA": f"{SC['kappa']:g}",
+          "C_MAE_PRIOR": f"{SC['mae_prior']:.4f}", "C_MAE_PW": f"{SC['mae_pw']:.4f}", "C_PMAX": f"{max(SC['pvalues'].values()):.3f}"}
 README = r'''# GSTARX-PW
 
 **Penalized estimation and Wald testing of the spatial weight matrix in generalized space–time autoregressive models with exogenous variables (GSTARX)**
@@ -35,11 +38,12 @@ forecast errors. It is never tested.
 1. [The idea in three steps](#the-idea-in-three-steps)
 2. [Installation](#installation)
 3. [Quick start](#quick-start)
-4. [A visual tour on simulated data](#a-visual-tour-on-simulated-data)
-5. [Public data: the westerly wind over Ireland](#public-data-the-westerly-wind-over-ireland)
-6. [How reliable is the test?](#how-reliable-is-the-test)
-7. [Notebooks and examples](#notebooks-and-examples)
-8. [API at a glance](#api-at-a-glance) · [Default settings](#default-settings) · [Simulation studies](#simulation-studies) · [Data](#data)
+4. [Step-by-step workflow](#step-by-step-workflow)
+5. [A visual tour on simulated data](#a-visual-tour-on-simulated-data)
+6. [Public data: the westerly wind over Ireland](#public-data-the-westerly-wind-over-ireland)
+7. [How reliable is the test?](#how-reliable-is-the-test)
+8. [Notebooks and examples](#notebooks-and-examples)
+9. [API at a glance](#api-at-a-glance) · [Default settings](#default-settings) · [Simulation studies](#simulation-studies) · [Data](#data)
 
 ---
 
@@ -103,6 +107,25 @@ the strongest estimated link is a true link for 12 of 12 locations
 
 (`python examples/01_quickstart.py` prints exactly this.)
 
+## Step-by-step workflow
+
+The same six steps apply to any panel; every step has one function.
+
+| Step | What to do | Function |
+|---|---|---|
+| 1 · Data and windows | transform the series to stationarity and fix the training window; at a rolling origin every later step uses the training window only | `rolling_origin` |
+| 2 · Exogenous stage | regress each series on the deterministic design (harmonics, moving holidays) and keep the residual panel | `exogenous_stage`, `annihilator`, `harmonic_design`, `weekly_calendar_design` |
+| 3 · Candidate matrices | build the candidate matrices: uniform, inverse distance, k nearest neighbours, kernel, minimum spanning tree, cross-correlation, or any row-normalized non-negative matrix of your own | `candidate_matrices`, `kernel_matrix`, `mst_matrix` |
+| 4 · Test | bootstrap Wald test of every candidate, with the exogenous stage re-estimated on every bootstrap panel | `test_candidates`, `bootstrap_test` |
+| 5 · Estimate | choose the penalty by one-step-ahead validation and estimate $W$ by GSTARX-PW, with the best-supported candidate as prior | `select_kappa`, `pw_fit` |
+| 6 · Forecast and interpret | forecast, compare models by Diebold–Mariano tests, and read the estimated neighbourhood when every candidate is rejected | `forecast_path`, `dm_test`, `plot_links` |
+
+```python
+cands = g.candidate_matrices(lat, lon, Z=Zhat)                          # step 3
+rows = g.test_candidates(Zhat, cands, g.annihilator(X), rng, B=199)    # step 4, best-supported first
+kappa, fit = g.select_kappa(Zhat, cands[rows[0]["name"]])               # step 5
+```
+
 ## A visual tour on simulated data
 
 `g.simulate_price_panel()` generates a **synthetic** weekly price panel for 26 generic cities, named City A to
@@ -153,6 +176,17 @@ Rolling-origin forecasts, with every stage re-estimated at every origin. At one 
 exogenous stage alone is {{R_VAR}} for the VAR(1), {{R_FIX}} for the GSTARX with inverse-distance weights and {{R_PW}}
 for GSTARX-PW. The weight matrix matters little for point forecasts; it matters for **inference and interpretation**,
 that is, for which matrix is adequate and which locations drive which.
+
+### 6 · Further candidates: kernel and minimum-spanning-tree weights
+
+![Further candidate matrices](docs/figures/candidate_matrices.png)
+
+Richer constructions of the weight matrix enter the same workflow as candidates. A Gaussian kernel of the distances
+(`kernel_matrix`, bandwidth by default the median distance to the fourth nearest neighbour) and the links of the
+minimum spanning tree of the cities (`mst_matrix`) are tested together with the four standard matrices. All six
+are rejected (largest bootstrap p = {{C_PMAX}}), while the true matrix, tested as a control, is not (p = {{C_CTRL}}). Using
+the best-supported candidate, here {{C_BEST}} weights, as the prior, GSTARX-PW selects $\kappa$ = {{C_KAPPA}} and reduces the
+mean absolute error of the weights from {{C_MAE_PRIOR}} to {{C_MAE_PW}}. (`python examples/05_candidate_matrices.py`)
 
 ## Public data: the westerly wind over Ireland
 
@@ -207,13 +241,16 @@ and its error never exceeds the prior's.
 | [`04_simulation_studies.ipynb`](notebooks/04_simulation_studies.ipynb) | A small size-and-power study and the results of the larger simulation studies |
 
 The same material as plain scripts: `examples/01_quickstart.py`, `02_simulated_prices.py`, `03_irish_wind.py`
-and `04_forecasting.py`. The figures of this README are produced by `python docs/make_figures.py`.
+`04_forecasting.py` and `05_candidate_matrices.py` (kernel and minimum-spanning-tree candidates). The figures of this
+README are produced by `python docs/make_figures.py` and `python docs/candidates_figure.py`.
 
 ## API at a glance
 
 | Function | Purpose |
 |---|---|
 | `distance_matrix`, `inverse_distance`, `uniform_matrix`, `knn_matrix`, `cross_correlation_matrix` | distances (great-circle or Euclidean) and the standard candidate matrices |
+| `kernel_matrix`, `mst_matrix` | kernel weights (Gaussian, exponential, bisquare) and minimum-spanning-tree weights |
+| `candidate_matrices`, `test_candidates` | all usual candidates in one dictionary; bootstrap test of each, best-supported first |
 | `exogenous_stage(Y, X)`, `annihilator(X)` | stage 1: least squares on the deterministic design |
 | `harmonic_design`, `weekly_calendar_design`, `design_eid_weekly`, `design_generic` | deterministic designs (harmonics, Ramadan/Eid dummies) |
 | `wald_stats(Z, W0)`, `wald_stats_explicit(Z, W0)` | equation-wise Wald statistics (fast SSR form / form with restriction matrices) |
@@ -243,11 +280,11 @@ All settings live in `gstarx_pw.SETTINGS` and can be overridden through the `cfg
 ```text
 gstarx-pw/
 ├── gstarx_pw/            the package: core.py, forecasting.py, datasets.py, plotting.py
-├── examples/             four runnable scripts
+├── examples/             five runnable scripts
 ├── notebooks/            four executed notebooks
 ├── studies/              larger simulation studies, with their results (studies/results/*.json)
 ├── tests/                unit tests (pytest)
-└── docs/                 make_figures.py, build_notebooks.py, build_readme.py, framework.tex and the README figures
+└── docs/                 make_figures.py, candidates_figure.py, build_notebooks.py, build_readme.py, framework.tex and the README figures
 ```
 
 ## Simulation studies
