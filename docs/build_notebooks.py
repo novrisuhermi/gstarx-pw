@@ -134,7 +134,7 @@ print((rmse.div(rmse['exog'], axis=0)).round(3).to_string())
 for other in ['fixed', 'var', 'exog']:
     s, pv = g.dm_test(np.sqrt((errs['pw'][:, 0] ** 2).mean(1)), np.sqrt((errs[other][:, 0] ** 2).mean(1)))
     print(f'DM test, GSTARX-PW vs {other:5s}: statistic {s:6.2f}, p = {pv:.3f}')"""),
-    md("The choice of weight matrix matters little for point forecasts; it matters for **inference and interpretation** — which matrix is adequate, and which locations drive which."),
+    md("Gains in point forecasts vary from panel to panel; the systematic contribution of the estimated weight matrix is to **inference and interpretation** — which matrix is adequate, and which locations drive which."),
 ]
 
 # --------------------------------------------------------------------------------------------------- 03

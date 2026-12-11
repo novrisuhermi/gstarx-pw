@@ -157,8 +157,9 @@ $\kappa$; when the prior is nearly right, validation selects a large $\kappa$ an
 
 Rolling-origin forecasts, with every stage re-estimated at every origin. At one week ahead the RMSE relative to the
 exogenous stage alone is 0.910 for the VAR(1), 0.909 for the GSTARX with inverse-distance weights and 0.858
-for GSTARX-PW. The weight matrix matters little for point forecasts; it matters for **inference and interpretation**,
-that is, for which matrix is adequate and which locations drive which.
+for GSTARX-PW, the most accurate of the three. Gains in point forecasts vary from panel to panel; the systematic
+contribution of the estimated matrix is to **inference and interpretation**, that is, to which matrix is adequate and
+which locations drive which.
 
 ### 6 · Further candidates: kernel and minimum-spanning-tree weights
 
